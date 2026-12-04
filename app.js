@@ -10,6 +10,9 @@ const trackName = document.querySelector('#trackName');
 const trackMeta = document.querySelector('#trackMeta');
 const emptyPlayer = document.querySelector('#emptyPlayer');
 const removeTrack = document.querySelector('#removeTrack');
+const downloadOriginal = document.querySelector('#downloadOriginal');
+const downloadWav = document.querySelector('#downloadWav');
+const exportStatus = document.querySelector('#exportStatus');
 const clearAll = document.querySelector('#clearAll');
 const loudWarning = document.querySelector('#loudWarning');
 const youtubeUrl = document.querySelector('#youtubeUrl');
@@ -91,8 +94,6 @@ function ensureAudioGraph(mediaElement) {
     gainNode.connect(compressor);
     compressor.connect(audioContext.destination);
   }
-
-  // A media element can only be wrapped by createMediaElementSource once.
   let sourceNode = sourceNodes.get(mediaElement);
   if (!sourceNode) {
     sourceNode = audioContext.createMediaElementSource(mediaElement);
@@ -108,22 +109,22 @@ async function playRecord(record) {
   other.hidden = true;
   mediaElement.hidden = false;
   emptyPlayer.hidden = true;
-
   if (mediaElement.src?.startsWith('blob:')) URL.revokeObjectURL(mediaElement.src);
   mediaElement.src = URL.createObjectURL(record.blob);
   mediaElement.load();
-
   try {
     ensureAudioGraph(mediaElement);
     await audioContext.resume();
   } catch (error) {
-    youtubeStatus.textContent = error.message;
+    exportStatus.textContent = error.message;
   }
-
   currentMedia = record;
   trackName.textContent = record.name;
   trackMeta.textContent = `${record.type.split('/')[0]} · ${formatBytes(record.size)}`;
   removeTrack.disabled = false;
+  downloadOriginal.disabled = false;
+  downloadWav.disabled = !record.type.startsWith('audio/');
+  exportStatus.textContent = '';
   try { await mediaElement.play(); } catch (_) { /* User can press the native play control. */ }
 }
 
@@ -156,6 +157,9 @@ function resetPlayer() {
   trackName.textContent = 'No track selected';
   trackMeta.textContent = 'Audio and video';
   removeTrack.disabled = true;
+  downloadOriginal.disabled = true;
+  downloadWav.disabled = true;
+  exportStatus.textContent = '';
 }
 
 async function removeRecord(id) {
@@ -170,14 +174,12 @@ async function refreshLibrary() {
   mediaList.splice(0, mediaList.length, ...records);
   libraryCount.textContent = `${records.length} ${records.length === 1 ? 'file' : 'files'}`;
   libraryElement.replaceChildren();
-
   for (const record of records) {
     const item = document.createElement('div');
     item.className = 'library-item';
     const play = document.createElement('button');
     play.type = 'button';
     play.className = 'library-play';
-
     const name = document.createElement('span');
     name.className = 'library-name';
     name.textContent = record.name;
@@ -186,7 +188,6 @@ async function refreshLibrary() {
     meta.textContent = `${record.type.split('/')[0]} · ${formatBytes(record.size)}`;
     play.append(name, meta);
     play.addEventListener('click', () => playRecord(record));
-
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'ghost library-delete';
@@ -215,7 +216,6 @@ gainSlider.addEventListener('input', () => {
   const value = Number(gainSlider.value);
   setGain(value, value > 100);
 });
-
 document.querySelector('#confirmBoost').addEventListener('click', () => {
   if (pendingGain !== null) setGain(pendingGain, false);
   pendingGain = null;
@@ -252,6 +252,87 @@ dropZone.addEventListener('drop', event => {
   addFiles(event.dataTransfer.files).catch(error => alert(`Could not save file: ${error.message}`));
 });
 
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function safeFilename(name) {
+  return name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+$/g, '') || 'duckmusic-media';
+}
+
+downloadOriginal.addEventListener('click', () => {
+  if (!currentMedia) return;
+  downloadBlob(currentMedia.blob, safeFilename(currentMedia.name));
+  exportStatus.textContent = 'Downloading the original imported file.';
+});
+
+function encodeWav(audioBuffer) {
+  const channelCount = Math.min(audioBuffer.numberOfChannels, 2);
+  const sampleRate = audioBuffer.sampleRate;
+  const frameCount = audioBuffer.length;
+  const dataBytes = frameCount * channelCount * 2;
+  const output = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(output);
+  const writeText = (offset, text) => {
+    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
+  };
+  writeText(0, 'RIFF');
+  view.setUint32(4, 36 + dataBytes, true);
+  writeText(8, 'WAVE');
+  writeText(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channelCount, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * channelCount * 2, true);
+  view.setUint16(32, channelCount * 2, true);
+  view.setUint16(34, 16, true);
+  writeText(36, 'data');
+  view.setUint32(40, dataBytes, true);
+  const channels = Array.from({ length: channelCount }, (_, index) => audioBuffer.getChannelData(index));
+  let offset = 44;
+  for (let frame = 0; frame < frameCount; frame++) {
+    for (let channel = 0; channel < channelCount; channel++) {
+      const sample = Math.max(-1, Math.min(1, channels[channel][frame]));
+      view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+      offset += 2;
+    }
+  }
+  return new Blob([output], { type: 'audio/wav' });
+}
+
+downloadWav.addEventListener('click', async () => {
+  if (!currentMedia || !currentMedia.type.startsWith('audio/')) return;
+  const record = currentMedia;
+  downloadWav.disabled = true;
+  exportStatus.textContent = 'Converting audio to WAV…';
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) throw new Error('Audio decoding is not supported in this browser.');
+    const context = new AudioContextClass();
+    try {
+      const buffer = await context.decodeAudioData(await record.blob.arrayBuffer());
+      const wav = encodeWav(buffer);
+      const baseName = safeFilename(record.name).replace(/\.[^.]*$/, '') || 'audio';
+      downloadBlob(wav, `${baseName}.wav`);
+      exportStatus.textContent = `WAV exported (${formatBytes(wav.size)}).`;
+    } finally {
+      await context.close();
+    }
+  } catch (error) {
+    exportStatus.textContent = `WAV export failed: ${error.message}`;
+  } finally {
+    downloadWav.disabled = !currentMedia?.type.startsWith('audio/');
+  }
+});
+
 removeTrack.addEventListener('click', () => {
   if (currentMedia) removeRecord(currentMedia.id);
 });
@@ -285,7 +366,6 @@ document.querySelector('#copyYoutube').addEventListener('click', async () => {
     youtubeStatus.textContent = 'Clipboard access is unavailable. The link is selected—copy it manually.';
   }
 });
-
 document.querySelector('#openYoutube').addEventListener('click', () => {
   const link = getYoutubeLink();
   if (!link) {
@@ -295,7 +375,6 @@ document.querySelector('#openYoutube').addEventListener('click', () => {
   window.open(link, '_blank', 'noopener,noreferrer');
   youtubeStatus.textContent = 'Opened YouTube in a new tab.';
 });
-
 youtubeUrl.addEventListener('input', () => { youtubeStatus.textContent = ''; });
 
 (async () => {

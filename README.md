@@ -9,10 +9,12 @@ DuckMusic is a browser-based music and video player. Local files are stored in t
 - Native playback controls for audio and video
 - Optional volume amplification up to 400%, with a confirmation warning
 - Paste and copy HTTPS YouTube links or open them on YouTube
+- Download imported local media in its original format
+- Export imported audio files to standard 16-bit PCM WAV
 
-## YouTube links and downloads
+## Downloads and rights
 
-DuckMusic does not download, rip, or convert YouTube content. Use YouTube's official features where available, or obtain a media file from a source that gives you permission to download it, then load that local file into DuckMusic.
+DuckMusic only exports files you have already imported. Use it for your own material or media you have permission to use. It does not download, rip, or convert YouTube content; use the platform's official download options where available.
 
 ## GitHub Pages
 

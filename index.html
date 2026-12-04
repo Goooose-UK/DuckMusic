@@ -24,7 +24,7 @@
     <section class="youtube-card" aria-labelledby="youtubeHeading">
       <div>
         <h2 id="youtubeHeading">YouTube link</h2>
-        <p>Paste a link to copy it or open it on YouTube. DuckMusic can't download YouTube videos or convert them to audio.</p>
+        <p>Paste a link to copy it or open it on YouTube. Downloads and WAV export are available for media files you have permission to use.</p>
       </div>
       <label class="visually-hidden" for="youtubeUrl">YouTube URL</label>
       <input id="youtubeUrl" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=…" autocomplete="url" />
@@ -45,8 +45,13 @@
           <div id="trackName" class="track-name">No track selected</div>
           <div id="trackMeta" class="track-meta">Audio and video</div>
         </div>
-        <button id="removeTrack" class="ghost" type="button" disabled>Remove</button>
+        <div class="track-actions">
+          <button id="downloadOriginal" class="ghost" type="button" disabled>Download original</button>
+          <button id="downloadWav" class="ghost" type="button" disabled>Export WAV</button>
+          <button id="removeTrack" class="ghost" type="button" disabled>Remove</button>
+        </div>
       </div>
+      <p id="exportStatus" class="export-status" role="status" aria-live="polite"></p>
 
       <div class="gain-panel">
         <div class="gain-heading">
