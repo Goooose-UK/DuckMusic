@@ -12,22 +12,21 @@ const emptyPlayer = document.querySelector('#emptyPlayer');
 const removeTrack = document.querySelector('#removeTrack');
 const clearAll = document.querySelector('#clearAll');
 const loudWarning = document.querySelector('#loudWarning');
+const youtubeUrl = document.querySelector('#youtubeUrl');
+const youtubeStatus = document.querySelector('#youtubeStatus');
 
 let audioContext;
 let gainNode;
-let sourceNode;
 let currentMedia = null;
 let pendingGain = null;
 let db;
-
+const sourceNodes = new WeakMap();
 const mediaList = [];
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('DuckMusicLibrary', 1);
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore('files', { keyPath: 'id' });
-    };
+    request.onupgradeneeded = () => request.result.createObjectStore('files', { keyPath: 'id' });
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
@@ -37,8 +36,7 @@ function dbTransaction(storeName, mode = 'readonly') {
   return db.transaction(storeName, mode).objectStore(storeName);
 }
 
-async function saveFile(record) {
-  await openDatabase();
+function saveFile(record) {
   return new Promise((resolve, reject) => {
     const request = dbTransaction('files', 'readwrite').put(record);
     request.onsuccess = () => resolve();
@@ -46,7 +44,7 @@ async function saveFile(record) {
   });
 }
 
-async function deleteFile(id) {
+function deleteFile(id) {
   return new Promise((resolve, reject) => {
     const request = dbTransaction('files', 'readwrite').delete(id);
     request.onsuccess = () => resolve();
@@ -54,7 +52,7 @@ async function deleteFile(id) {
   });
 }
 
-async function clearLibrary() {
+function clearLibrary() {
   return new Promise((resolve, reject) => {
     const request = dbTransaction('files', 'readwrite').clear();
     request.onsuccess = () => resolve();
@@ -62,7 +60,7 @@ async function clearLibrary() {
   });
 }
 
-async function getLibrary() {
+function getLibrary() {
   return new Promise((resolve, reject) => {
     const request = dbTransaction('files').getAll();
     request.onsuccess = () => resolve(request.result);
@@ -79,71 +77,90 @@ function formatBytes(bytes) {
 
 function ensureAudioGraph(mediaElement) {
   if (!audioContext) {
-    audioContext = new AudioContext();
-
-    // A compressor limits dangerous sharp peaks while preserving usable loudness.
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) throw new Error('Audio amplification is not supported by this browser.');
+    audioContext = new AudioContextClass();
     const compressor = audioContext.createDynamicsCompressor();
     compressor.threshold.value = -12;
     compressor.knee.value = 12;
     compressor.ratio.value = 8;
     compressor.attack.value = 0.003;
     compressor.release.value = 0.25;
-
     gainNode = audioContext.createGain();
-    gainNode.gain.value = gainSlider.value / 100;
+    gainNode.gain.value = Number(gainSlider.value) / 100;
     gainNode.connect(compressor);
     compressor.connect(audioContext.destination);
   }
 
-  if (sourceNode) {
-    try { sourceNode.disconnect(); } catch (_) {}
+  // A media element can only be wrapped by createMediaElementSource once.
+  let sourceNode = sourceNodes.get(mediaElement);
+  if (!sourceNode) {
+    sourceNode = audioContext.createMediaElementSource(mediaElement);
+    sourceNode.connect(gainNode);
+    sourceNodes.set(mediaElement, sourceNode);
   }
-  sourceNode = audioContext.createMediaElementSource(mediaElement);
-  sourceNode.connect(gainNode);
 }
 
 async function playRecord(record) {
-  await audioContext?.resume();
   const mediaElement = record.type.startsWith('video/') ? video : audio;
   const other = mediaElement === video ? audio : video;
-
   other.pause();
   other.hidden = true;
   mediaElement.hidden = false;
   emptyPlayer.hidden = true;
 
-  if (mediaElement.src && mediaElement.src.startsWith('blob:')) {
-    URL.revokeObjectURL(mediaElement.src);
-  }
-
+  if (mediaElement.src?.startsWith('blob:')) URL.revokeObjectURL(mediaElement.src);
   mediaElement.src = URL.createObjectURL(record.blob);
   mediaElement.load();
-  ensureAudioGraph(mediaElement);
-  await audioContext.resume();
+
+  try {
+    ensureAudioGraph(mediaElement);
+    await audioContext.resume();
+  } catch (error) {
+    youtubeStatus.textContent = error.message;
+  }
 
   currentMedia = record;
   trackName.textContent = record.name;
   trackMeta.textContent = `${record.type.split('/')[0]} · ${formatBytes(record.size)}`;
   removeTrack.disabled = false;
-
-  try { await mediaElement.play(); } catch (_) {}
+  try { await mediaElement.play(); } catch (_) { /* User can press the native play control. */ }
 }
 
 async function addFiles(files) {
   for (const file of files) {
     if (!file.type.startsWith('audio/') && !file.type.startsWith('video/')) continue;
-
-    const record = {
+    await saveFile({
       id: crypto.randomUUID(),
       name: file.name,
       type: file.type,
       size: file.size,
       added: Date.now(),
       blob: file
-    };
-
-    await saveFile(record);
+    });
   }
+  await refreshLibrary();
+}
+
+function resetPlayer() {
+  audio.pause();
+  video.pause();
+  for (const mediaElement of [audio, video]) {
+    if (mediaElement.src?.startsWith('blob:')) URL.revokeObjectURL(mediaElement.src);
+    mediaElement.removeAttribute('src');
+    mediaElement.load();
+    mediaElement.hidden = true;
+  }
+  currentMedia = null;
+  emptyPlayer.hidden = false;
+  trackName.textContent = 'No track selected';
+  trackMeta.textContent = 'Audio and video';
+  removeTrack.disabled = true;
+}
+
+async function removeRecord(id) {
+  if (currentMedia?.id === id) resetPlayer();
+  await deleteFile(id);
   await refreshLibrary();
 }
 
@@ -151,26 +168,22 @@ async function refreshLibrary() {
   const records = await getLibrary();
   records.sort((a, b) => b.added - a.added);
   mediaList.splice(0, mediaList.length, ...records);
-
   libraryCount.textContent = `${records.length} ${records.length === 1 ? 'file' : 'files'}`;
   libraryElement.replaceChildren();
 
   for (const record of records) {
     const item = document.createElement('div');
     item.className = 'library-item';
-
     const play = document.createElement('button');
     play.type = 'button';
     play.className = 'library-play';
 
     const name = document.createElement('span');
     name.className = 'library-name';
-    name.text = record.name;
-
+    name.textContent = record.name;
     const meta = document.createElement('span');
     meta.className = 'library-meta';
     meta.textContent = `${record.type.split('/')[0]} · ${formatBytes(record.size)}`;
-
     play.append(name, meta);
     play.addEventListener('click', () => playRecord(record));
 
@@ -179,22 +192,7 @@ async function refreshLibrary() {
     remove.className = 'ghost library-delete';
     remove.textContent = '×';
     remove.setAttribute('aria-label', `Remove ${record.name}`);
-    remove.addEventListener('click', async () => {
-      if (currentMedia?.id === record.id) {
-        audio.pause(); video.pause();
-        audio.removeAttribute('src'); video.removeAttribute('src');
-        currentMedia = null;
-        emptyPlayer.hidden = false;
-        trackName.textContent = 'No track selected';
-        trackMeta.textContent = 'Audio and video';
-        removeTrack.disabled = true;
-        audio.hidden = true;
-        video.hidden = true;
-      }
-      await deleteFile(record.id);
-      await refreshLibrary();
-    });
-
+    remove.addEventListener('click', () => removeRecord(record.id));
     item.append(play, remove);
     libraryElement.append(item);
   }
@@ -208,45 +206,36 @@ function setGain(value, confirmHighVolume = true) {
     gainValue.textContent = '100%';
     return;
   }
-
   gainSlider.value = String(value);
   gainValue.textContent = `${value}%`;
-  if (gainNode && audioContext) {
-    gainNode.gain.setTargetAtTime(value / 100, audioContext.currentTime, 0.02);
-  }
+  if (gainNode && audioContext) gainNode.gain.setTargetAtTime(value / 100, audioContext.currentTime, 0.02);
 }
 
 gainSlider.addEventListener('input', () => {
   const value = Number(gainSlider.value);
-  if (value > 100) {
-    setGain(value, true);
-  } else {
-    setGain(value, false);
-  }
+  setGain(value, value > 100);
 });
 
 document.querySelector('#confirmBoost').addEventListener('click', () => {
   if (pendingGain !== null) setGain(pendingGain, false);
   pendingGain = null;
 });
-
 loudWarning.addEventListener('close', () => {
-  if (loudWarning.returnValue !== 'confirm') {
-    setGain(100, false);
-  }
+  if (loudWarning.returnValue !== 'confirm') setGain(100, false);
   pendingGain = null;
 });
 
 fileInput.addEventListener('change', () => {
-  addFiles(fileInput.files);
+  addFiles(fileInput.files).catch(error => alert(`Could not save file: ${error.message}`));
   fileInput.value = '';
 });
-
 dropZone.addEventListener('click', () => fileInput.click());
 dropZone.addEventListener('keydown', event => {
-  if (event.key === 'Enter' || event.key === ' ') fileInput.click();
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    fileInput.click();
+  }
 });
-
 for (const eventName of ['dragenter', 'dragover']) {
   dropZone.addEventListener(eventName, event => {
     event.preventDefault();
@@ -255,36 +244,65 @@ for (const eventName of ['dragenter', 'dragover']) {
 }
 for (const eventName of ['dragleave', 'drop']) {
   dropZone.addEventListener(eventName, event => {
-    event.preventEvent?.();
     event.preventDefault();
     dropZone.classList.remove('dragging');
   });
 }
-dropZone.addEventListener('drop', event => addFiles(event.dataTransfer.files));
-
-removeTrack.addEventListener('click', () => {
-  if (!currentMedia) return;
-  const record = currentMedia;
-  document.querySelector(`.library-delete`)?.click();
-  deleteFile(record.id).then(refreshLibrary);
+dropZone.addEventListener('drop', event => {
+  addFiles(event.dataTransfer.files).catch(error => alert(`Could not save file: ${error.message}`));
 });
 
+removeTrack.addEventListener('click', () => {
+  if (currentMedia) removeRecord(currentMedia.id);
+});
 clearAll.addEventListener('click', async () => {
   if (!confirm('Clear every saved file from DuckMusic?')) return;
   await clearLibrary();
-  audio.pause(); video.pause();
-  audio.removeAttribute('src'); video.removeAttribute('src');
-  currentMedia = null;
-  emptyPlayer.hidden = false;
-  trackName.textContent = 'No track selected';
-  trackMeta.textContent = 'Audio and video';
-  removeTrack.disabled = true;
-  audio.hidden = true;
-  video.hidden = true;
+  resetPlayer();
   await refreshLibrary();
 });
 
+function getYoutubeLink() {
+  let parsed;
+  try { parsed = new URL(youtubeUrl.value.trim()); } catch (_) { return null; }
+  const allowedHosts = ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'www.youtu.be'];
+  if (parsed.protocol !== 'https:' || !allowedHosts.includes(parsed.hostname.toLowerCase())) return null;
+  return parsed.href;
+}
+
+document.querySelector('#copyYoutube').addEventListener('click', async () => {
+  const link = getYoutubeLink();
+  if (!link) {
+    youtubeStatus.textContent = 'Paste a valid HTTPS YouTube link first.';
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(link);
+    youtubeStatus.textContent = 'YouTube link copied.';
+  } catch (_) {
+    youtubeUrl.focus();
+    youtubeUrl.select();
+    youtubeStatus.textContent = 'Clipboard access is unavailable. The link is selected—copy it manually.';
+  }
+});
+
+document.querySelector('#openYoutube').addEventListener('click', () => {
+  const link = getYoutubeLink();
+  if (!link) {
+    youtubeStatus.textContent = 'Paste a valid HTTPS YouTube link first.';
+    return;
+  }
+  window.open(link, '_blank', 'noopener,noreferrer');
+  youtubeStatus.textContent = 'Opened YouTube in a new tab.';
+});
+
+youtubeUrl.addEventListener('input', () => { youtubeStatus.textContent = ''; });
+
 (async () => {
-  db = await openDatabase();
-  await refreshLibrary();
+  try {
+    db = await openDatabase();
+    await refreshLibrary();
+  } catch (error) {
+    alert(`DuckMusic could not open local storage: ${error.message}`);
+  }
 })();

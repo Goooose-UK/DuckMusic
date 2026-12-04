@@ -1,20 +1,22 @@
 # DuckMusic
 
-DuckMusic is a browser-based music and video player. Files are stored locally with IndexedDB and are never uploaded to a server.
+DuckMusic is a browser-based music and video player. Local files are stored in the browser with IndexedDB and are never uploaded to a server.
 
 ## Features
 
 - Drag-and-drop or browse for audio and video files
 - Persistent local browser library
 - Native playback controls for audio and video
-- Optional volume amplification up to 400%
-- Loud-volume confirmation warning
+- Optional volume amplification up to 400%, with a confirmation warning
+- Paste and copy HTTPS YouTube links or open them on YouTube
+
+## YouTube links and downloads
+
+DuckMusic does not download, rip, or convert YouTube content. Use YouTube's official features where available, or obtain a media file from a source that gives you permission to download it, then load that local file into DuckMusic.
 
 ## GitHub Pages
 
-After pushing to the `main` branch, enable Pages at:
-
-**Repository Settings → Pages → Deploy from a branch → `main` / `(root)`**
+Enable Pages at **Repository Settings → Pages → Build and deployment → Deploy from a branch**, then choose `main` and `/(root)`.
 
 ## Safety
 

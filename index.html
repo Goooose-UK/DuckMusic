@@ -21,8 +21,22 @@
       <p>or click to browse · saved privately in this browser</p>
     </section>
 
+    <section class="youtube-card" aria-labelledby="youtubeHeading">
+      <div>
+        <h2 id="youtubeHeading">YouTube link</h2>
+        <p>Paste a link to copy it or open it on YouTube. DuckMusic can't download YouTube videos or convert them to audio.</p>
+      </div>
+      <label class="visually-hidden" for="youtubeUrl">YouTube URL</label>
+      <input id="youtubeUrl" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=…" autocomplete="url" />
+      <div class="youtube-actions">
+        <button id="copyYoutube" type="button">Copy link</button>
+        <button id="openYoutube" type="button" class="ghost">Open YouTube</button>
+      </div>
+      <p id="youtubeStatus" class="youtube-status" role="status" aria-live="polite"></p>
+    </section>
+
     <section class="player-card" aria-live="polite">
-      <div id="emptyPlayer" class="empty-player">Choose a file to start playing</div>
+      <div id="emptyPlayer" class="empty-player">Choose a local file to start playing</div>
       <video id="video" controls hidden></video>
       <audio id="audio" controls hidden></audio>
 
