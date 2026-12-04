@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#090a0f" />
+  <title>DuckMusic</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div class="brand"><span class="duck">D</span><span>DuckMusic</span></div>
+      <button id="clearAll" class="ghost" type="button">Clear library</button>
+    </header>
+
+    <section id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Choose or drop an audio or video file">
+      <input id="fileInput" type="file" accept="audio/*,video/*" multiple hidden />
+      <div class="drop-icon">＋</div>
+      <h1>Drop music or video here</h1>
+      <p>or click to browse · saved privately in this browser</p>
+    </section>
+
+    <section class="player-card" aria-live="polite">
+      <div id="emptyPlayer" class="empty-player">Choose a file to start playing</div>
+      <video id="video" controls hidden></video>
+      <audio id="audio" controls hidden></audio>
+
+      <div class="track-row">
+        <div>
+          <div id="trackName" class="track-name">No track selected</div>
+          <div id="trackMeta" class="track-meta">Audio and video</div>
+        </div>
+        <button id="removeTrack" class="ghost" type="button" disabled>Remove</button>
+      </div>
+
+      <div class="gain-panel">
+        <div class="gain-heading">
+          <label for="gain">Volume boost</label>
+          <output id="gainValue" for="gain">100%</output>
+        </div>
+        <input id="gain" type="range" min="100" max="400" value="100" step="1" />
+        <div class="gain-scale"><span>100%</span><span>400%</span></div>
+      </div>
+
+      <p class="warning">⚠ Loud playback can permanently damage hearing. Start low and protect your ears.</p>
+    </section>
+
+    <section>
+      <div class="library-heading"><h2>Library</h2><span id="libraryCount">0 files</span></div>
+      <div id="library" class="library"></div>
+    </section>
+  </main>
+
+  <dialog id="loudWarning">
+    <form method="dialog">
+      <h2>High-volume warning</h2>
+      <p>Boosting above 100% can be extremely loud and may damage your hearing. Lower the system volume or use hearing protection.</p>
+      <div class="dialog-actions">
+        <button value="cancel" class="ghost">Cancel</button>
+        <button id="confirmBoost" value="confirm">I understand</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
